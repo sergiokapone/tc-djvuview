@@ -1,6 +1,6 @@
 # DjVuView
 
-Lightweight DjVu viewer for Total Commander Lister (F3, Ctrl+Q). Prototype 0.1.
+Lightweight DjVu viewer for Total Commander Lister (F3, Ctrl+Q), 32 and 64 bit. Version 1.0.
 
 * continuous scrolling, fit width / whole page / any zoom, rotation, inverted colours
 * document contents and own bookmarks in a side panel
@@ -11,6 +11,15 @@ Lightweight DjVu viewer for Total Commander Lister (F3, Ctrl+Q). Prototype 0.1.
 * text search with highlighting (books with a text layer), also through Lister's search dialog
 * Ukrainian, Russian, English interface; dark theme as in Total Commander
 * no dependencies except Windows system DLLs; settings next to the plugin
+
+## Install
+
+Download `DjVuView-1.0.zip` from the
+[releases](https://github.com/sergiokapone/tc-djvuview/releases), open it in Total Commander
+and confirm the installation. If another viewer already takes DjVu files, move DjVuView above
+it: Configuration - Options - Plugins - Lister plugins.
+
+## Keys
 
 | Key | Action |
 |---|---|

@@ -5,8 +5,8 @@
 #define ORIG "DjVuView.wlx"
 #endif
 1 VERSIONINFO
-FILEVERSION 0,1,0,0
-PRODUCTVERSION 0,1,0,0
+FILEVERSION 1,0,0,0
+PRODUCTVERSION 1,0,0,0
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
 FILEOS VOS_NT_WINDOWS32
@@ -19,12 +19,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "Sergiy Ponomarenko (sergiokapone)"
             VALUE "FileDescription", "DjVuView - DjVu Lister plugin for Total Commander (GPL)"
-            VALUE "FileVersion", "0.1.0.0"
+            VALUE "FileVersion", "1.0.0.0"
             VALUE "InternalName", "DjVuView"
             VALUE "LegalCopyright", "GPL v2+. libdjvu (C) AT&T, LizardTech; WinDjView (C) Andrew Zhezherun"
             VALUE "OriginalFilename", ORIG
             VALUE "ProductName", "DjVuView"
-            VALUE "ProductVersion", "0.1"
+            VALUE "ProductVersion", "1.0"
         END
     END
     BLOCK "VarFileInfo"
