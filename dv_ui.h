@@ -189,12 +189,22 @@ static void ResetFile(Viewer* v, const wchar_t* path)
 //////////////////////////////////////////////////////////////////////////////
 // Sidebar
 
-// The panel appears by itself only if there is something to show
-static bool SidebarShown(Viewer* v)
+static bool HasContents(Viewer* v)
+{
+	return v->outlineCount > 0 || !v->marks.empty();
+}
+
+// There is something to show and room for it
+static bool CanSidebar(Viewer* v)
 {
 	RECT r;
 	GetClientRect(v->frame, &r);
-	return v->sidebar && v->treeFilled && r.right >= v->S(500);
+	return HasContents(v) && r.right >= v->S(500);
+}
+
+static bool SidebarShown(Viewer* v)
+{
+	return v->sidebar && v->treeFilled && CanSidebar(v);
 }
 
 static void Arrange(Viewer* v)
@@ -266,10 +276,6 @@ static void FillTree(Viewer* v)
 		for (HTREEITEM item = TreeView_GetRoot(v->tree); item; item = TreeView_GetNextSibling(v->tree, item))
 			TreeView_Expand(v->tree, item, TVE_EXPAND);
 
-	if (outline.empty() && v->marks.empty())
-		InsertItem(v->tree, TVI_ROOT, T(L"Немає змісту. Ctrl+D — закладка", L"Нет содержания. Ctrl+D — закладка",
-			L"No contents. Ctrl+D adds a bookmark"), -1);
-
 	SendMessageW(v->tree, WM_SETREDRAW, TRUE, 0);
 	InvalidateRect(v->tree, NULL, TRUE);
 }
@@ -312,6 +318,9 @@ static void DeleteMark(Viewer* v)
 	v->marks.erase(it);
 	SaveMarks(v);
 	FillTree(v);
+	Arrange(v);
+	if (!SidebarShown(v))
+		SetFocus(v->view);
 }
 
 static void GoToItem(Viewer* v, LPARAM param)

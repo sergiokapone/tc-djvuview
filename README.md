@@ -1,6 +1,6 @@
 # DjVuView
 
-Lightweight DjVu viewer for Total Commander Lister (F3, Ctrl+Q), 32 and 64 bit. Version 1.2.
+Lightweight DjVu viewer for Total Commander Lister (F3, Ctrl+Q), 32 and 64 bit. Version 1.2.1.
 
 * continuous scrolling, fit width / height / whole page / any zoom, inverted colours
 * a bar with icons above the pages; rotation of all pages or of single ones
@@ -18,7 +18,7 @@ Lightweight DjVu viewer for Total Commander Lister (F3, Ctrl+Q), 32 and 64 bit. 
 
 ## Install
 
-Download `DjVuView-1.2.zip` from the
+Download `DjVuView-1.2.1.zip` from the
 [releases](https://github.com/sergiokapone/tc-djvuview/releases), open it in Total Commander
 and confirm the installation. If another viewer already takes DjVu files, move DjVuView above
 it: Configuration - Options - Plugins - Lister plugins.
@@ -61,6 +61,8 @@ Set the `MSVC` variable to the folder with `vcvars32` / `vcvars64`, for example
 
 ## Version history
 
+* **1.2.1** (2026-12-09): the contents button is greyed when a book has neither contents nor
+  bookmarks.
 * **1.2** (2026-12-09): the bar moved above the pages, with icons and tooltips; "fit height";
   rotation of single pages and "Reset rotation"; information about the document.
 * **1.1** (2026-12-08): opens on the page found by GrepFS 1.5 and highlights the text (the remembered

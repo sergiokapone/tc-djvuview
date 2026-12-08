@@ -148,7 +148,10 @@ static const wchar_t* ChipTip(Viewer* v, int chip)
 {
 	switch (chip)
 	{
-	case CHIP_SIDE:     return T(L"Зміст і закладки (C)", L"Содержание и закладки (C)", L"Contents and bookmarks (C)");
+	case CHIP_SIDE:
+		return HasContents(v) ? T(L"Зміст і закладки (C)", L"Содержание и закладки (C)", L"Contents and bookmarks (C)")
+			: T(L"Немає змісту й закладок (Ctrl+D — додати)", L"Нет содержания и закладок (Ctrl+D — добавить)",
+				L"No contents or bookmarks (Ctrl+D adds one)");
 	case CHIP_BACK:     return T(L"Назад після переходу за посиланням (Alt+←)", L"Назад после перехода по ссылке (Alt+←)", L"Back after following a link (Alt+Left)");
 	case CHIP_PREV:     return T(L"Попередня сторінка (Ctrl+PgUp)", L"Предыдущая страница (Ctrl+PgUp)", L"Previous page (Ctrl+PgUp)");
 	case CHIP_PAGE:     return T(L"Перейти на сторінку (Ctrl+G)", L"Перейти на страницу (Ctrl+G)", L"Go to page (Ctrl+G)");
@@ -295,8 +298,10 @@ static void PaintBar(Viewer* v, HDC target)
 		}
 		bool disabled = !n || (i == CHIP_PREV && CurrentPage(v) == 0)
 			|| (i == CHIP_NEXT && CurrentPage(v) == n - 1);
-		if (i == CHIP_SIDE || i == CHIP_SETTINGS || i == CHIP_MENU)
+		if (i == CHIP_SETTINGS || i == CHIP_MENU)
 			disabled = false;
+		if (i == CHIP_SIDE)
+			disabled = !CanSidebar(v);
 		bool on = (i == CHIP_AREA && v->areaMode) || (i == CHIP_SIDE && SidebarShown(v))
 			|| (i == CHIP_INVERT && v->invert) || (i == CHIP_FIND && finding)
 			|| (i == CHIP_FITWIDTH && v->zoomMode == ZOOM_WIDTH)

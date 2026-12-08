@@ -3,4 +3,4 @@ description=DjVuView - DjVu viewer (Lister plugin), 32 and 64 bit
 type=wlx
 file=DjVuView.wlx
 defaultdir=DjVuView
-version=1.2
+version=1.2.1

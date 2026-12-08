@@ -1270,6 +1270,8 @@ static void Command(Viewer* v, int cmd)
 		Refresh(v);
 		break;
 	case CMD_SIDEBAR:
+		if (!CanSidebar(v))
+			break;		// keeps the wish of the user for other books
 		v->sidebar = !SidebarShown(v);
 		SaveInt(L"Sidebar", v->sidebar);
 		v->treeFilled = v->treeFilled || v->sidebar;
@@ -1345,7 +1347,7 @@ static void ShowMenu(Viewer* v, POINT screen)
 	AppendMenuW(menu, off, CMD_FINDNEXT, T(L"Знайти далі\tF3", L"Найти далее\tF3", L"Find next\tF3"));
 	AppendMenuW(menu, off, CMD_FINDPREV, T(L"Знайти назад\tShift+F3", L"Найти назад\tShift+F3", L"Find previous\tShift+F3"));
 	AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
-	AppendMenuW(menu, off | (SidebarShown(v) ? MF_CHECKED : 0), CMD_SIDEBAR,
+	AppendMenuW(menu, (CanSidebar(v) ? MF_STRING : MF_STRING | MF_GRAYED) | (SidebarShown(v) ? MF_CHECKED : 0), CMD_SIDEBAR,
 		T(L"Зміст і закладки\tC", L"Содержание и закладки\tC", L"Contents and bookmarks\tC"));
 	AppendMenuW(menu, off, CMD_ADDMARK, T(L"Додати закладку\tCtrl+D", L"Добавить закладку\tCtrl+D", L"Add bookmark\tCtrl+D"));
 	AppendMenuW(menu, SelectedMark(v) >= 0 ? MF_STRING : MF_STRING | MF_GRAYED, CMD_DELMARK,
