@@ -678,6 +678,14 @@ static void Work(Doc* doc)
 			{
 				text.words.clear();
 			}
+			try
+			{
+				ReadPageLinks(djvu, textPage, text.links);
+			}
+			catch (...)
+			{
+				text.links.clear();
+			}
 			LeaveCriticalSection(&g_djvuLock);
 
 			EnterCriticalSection(&doc->cs);
@@ -866,10 +874,10 @@ enum {
 	CMD_ROTATERIGHT, CMD_ROTATELEFT, CMD_INVERT,
 	CMD_SIDEBAR, CMD_FIND, CMD_FINDNEXT, CMD_FINDPREV, CMD_ADDMARK, CMD_DELMARK, CMD_SETTINGS,
 	CMD_COPY, CMD_SELECTPAGE, CMD_AREA, CMD_COPYPAGE,
-	CMD_SAVE, CMD_SAVEPAGE
+	CMD_SAVE, CMD_SAVEPAGE, CMD_BACK
 };
 
-enum { CHIP_SIDE, CHIP_PAGE, CHIP_ZOOM, CHIP_ROTATE, CHIP_INVERT, CHIP_FIND, CHIP_AREA, CHIP_SETTINGS, CHIP_MENU, CHIP_COUNT };
+enum { CHIP_BACK, CHIP_SIDE, CHIP_PAGE, CHIP_ZOOM, CHIP_ROTATE, CHIP_INVERT, CHIP_FIND, CHIP_AREA, CHIP_SETTINGS, CHIP_MENU, CHIP_COUNT };
 
 #define MARK_FLAG 0x40000000	// tree item of an own bookmark
 
@@ -908,6 +916,9 @@ struct Viewer
 	PartRect area;		// of the page as shown
 	POINT mouse;
 	wchar_t notice[80];
+	int hover;		// link under the mouse: page * 8192 + index, or -1
+	bool clickLink;		// the button went down in a way that may follow a link
+	vector<std::pair<int, int> > back;	// places left by following links
 	POINT dragFrom, dragScroll;
 	int wheel;
 	RECT chips[CHIP_COUNT];
@@ -1221,6 +1232,7 @@ static void Command(Viewer* v, int cmd)
 		}
 		break;
 	case CMD_SELECTPAGE: SelectPageText(v); break;
+	case CMD_BACK:       GoBack(v); break;
 	case CMD_AREA:
 		v->areaMode = !v->areaMode;
 		InvalidateRect(v->frame, NULL, FALSE);
@@ -1280,6 +1292,8 @@ static void ShowMenu(Viewer* v, POINT screen)
 	AppendMenuW(menu, SelectedMark(v) >= 0 ? MF_STRING : MF_STRING | MF_GRAYED, CMD_DELMARK,
 		T(L"Прибрати вибрану закладку\tDel", L"Убрать выбранную закладку\tDel", L"Remove selected bookmark\tDel"));
 	AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+	AppendMenuW(menu, v->back.empty() ? MF_STRING | MF_GRAYED : MF_STRING, CMD_BACK,
+		T(L"Назад (після переходу за посиланням)\tAlt+←", L"Назад (после перехода по ссылке)\tAlt+←", L"Back (after following a link)\tAlt+←"));
 	AppendMenuW(menu, off, CMD_GOTO, T(L"Перейти на сторінку…\tCtrl+G", L"Перейти на страницу…\tCtrl+G", L"Go to page…\tCtrl+G"));
 	AppendMenuW(menu, off, CMD_PREV, T(L"Попередня сторінка\tCtrl+PgUp", L"Предыдущая страница\tCtrl+PgUp", L"Previous page\tCtrl+PgUp"));
 	AppendMenuW(menu, off, CMD_NEXT, T(L"Наступна сторінка\tCtrl+PgDn", L"Следующая страница\tCtrl+PgDn", L"Next page\tCtrl+PgDn"));
@@ -1434,10 +1448,17 @@ static void PaintBar(Viewer* v, HDC dc)
 	wcscpy(text[CHIP_MENU], L"≡");
 	wcscpy(text[CHIP_SETTINGS], L"⚙");
 	wcscpy(text[CHIP_AREA], v->areaMode ? L"▭ ✓" : L"▭");
+	swprintf(text[CHIP_BACK], 64, L"← %ls", T(L"Назад", L"Назад", L"Back"));
 
 	int x = v->S(4);
 	for (int i = 0; i < CHIP_COUNT; ++i)
 	{
+		// there only while there is something to go back to
+		if (i == CHIP_BACK && v->back.empty())
+		{
+			SetRectEmpty(&v->chips[i]);
+			continue;
+		}
 		SIZE size;
 		GetTextExtentPoint32W(dc, text[i], (int)wcslen(text[i]), &size);
 		SetRect(&v->chips[i], x, bar.top, x + std::max((int)size.cx + v->S(16), v->S(30)), bar.bottom);
@@ -1649,8 +1670,26 @@ static LRESULT CALLBACK ViewProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 		MouseDown(v, msg, GET_X_LPARAM(lp), GET_Y_LPARAM(lp), wp);
 		return 0;
 	case WM_MOUSEMOVE:
+		{
+			TRACKMOUSEEVENT track = { sizeof(track), TME_LEAVE, wnd, 0 };
+			TrackMouseEvent(&track);
+		}
 		MouseMove(v, GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
 		return 0;
+	case WM_MOUSELEAVE:
+		SetHover(v, -1, NULL);
+		return 0;
+	case WM_XBUTTONUP:
+		if (GET_XBUTTON_WPARAM(wp) == XBUTTON1)
+			Command(v, CMD_BACK);
+		return TRUE;
+	case WM_SYSKEYDOWN:
+		if (wp == VK_LEFT && !v->back.empty())
+		{
+			Command(v, CMD_BACK);
+			return 0;
+		}
+		break;
 	case WM_LBUTTONUP:
 	case WM_MBUTTONUP:
 		MouseUp(v, GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
@@ -1770,7 +1809,7 @@ static LRESULT CALLBACK FrameProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 			int chip = 0;
 			while (chip < CHIP_COUNT && !PtInRect(&v->chips[chip], pt))
 				++chip;
-			POINT screen = { v->chips[chip < CHIP_COUNT ? chip : 0].left, v->chips[0].top };
+			POINT screen = { v->chips[chip < CHIP_COUNT ? chip : CHIP_SIDE].left, v->chips[CHIP_SIDE].top };
 			ClientToScreen(wnd, &screen);
 			if (chip == CHIP_PAGE)
 				ShowPageEdit(v);
@@ -1785,6 +1824,8 @@ static LRESULT CALLBACK FrameProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 					Command(v, CMD_ROTATERIGHT);
 				else if (chip == CHIP_INVERT)
 					Command(v, CMD_INVERT);
+				else if (chip == CHIP_BACK)
+					Command(v, CMD_BACK);
 				else if (chip == CHIP_SIDE)
 					Command(v, CMD_SIDEBAR);
 				else if (chip == CHIP_SETTINGS)

@@ -4,6 +4,7 @@ Lightweight DjVu viewer for Total Commander Lister (F3, Ctrl+Q). Prototype 0.1.
 
 * continuous scrolling, fit width / whole page / any zoom, rotation, inverted colours
 * document contents and own bookmarks in a side panel
+* hyperlinks inside the pages (a table of contents, references) with a way back
 * a book opens at the place where it was closed (can be switched off)
 * copying of selected text, of a selected area as a picture and of a whole page;
   saving an area or a page as PNG in the resolution of the scan
@@ -23,6 +24,7 @@ Lightweight DjVu viewer for Total Commander Lister (F3, Ctrl+Q). Prototype 0.1.
 | Ctrl+drag, or the ▭ button and drag | select a picture |
 | Ctrl+C, Ctrl+A, Esc | copy, select the text of the page, drop the selection |
 | Ctrl+S | save the selected area (or the page) as PNG |
+| click on a link; Alt+Left, the Back button | follow a link; return |
 | drag on an empty place, middle button | move the page |
 
 Everything is also in the right-click menu and the bottom bar.

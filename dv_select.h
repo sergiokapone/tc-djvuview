@@ -74,6 +74,93 @@ static bool WordAt(Viewer* v, int x, int y, bool nearest, int* page, int* word)
 	return found;
 }
 
+// The link under a point of the view, as a key for v->hover (-1: none)
+static int LinkAt(Viewer* v, int x, int y, Link* out)
+{
+	float fx, fy;
+	int page = PageAt(v, x, y, false, &fx, &fy);
+	if (page < 0 || !v->doc)
+		return -1;
+	int key = -1;
+	EnterCriticalSection(&v->doc->cs);
+	std::map<int, PageText>::const_iterator it = v->doc->texts.find(page);
+	if (it != v->doc->texts.end())
+	{
+		const vector<Link>& links = it->second.links;
+		for (size_t i = 0; i < links.size() && key < 0; ++i)
+		{
+			PartRect r = Rotated(links[i].rect, v->rotate);
+			if (fx >= r.l && fx <= r.r && fy >= r.t && fy <= r.b)
+			{
+				key = page * 8192 + (int)i;
+				if (out)
+					*out = links[i];
+			}
+		}
+	}
+	LeaveCriticalSection(&v->doc->cs);
+	return key;
+}
+
+// Frame of the hovered link and its target in the bottom bar
+static void SetHover(Viewer* v, int key, const Link* link)
+{
+	if (key == v->hover)
+		return;
+	v->hover = key;
+	InvalidateRect(v->view, NULL, FALSE);
+	if (key < 0)
+	{
+		v->notice[0] = 0;
+		InvalidateRect(v->frame, NULL, FALSE);
+		return;
+	}
+	wchar_t text[80];
+	if (link->page >= 0)
+		swprintf(text, 80, L"→ %ls %d", T(L"стор.", L"стр.", L"page"), link->page + 1);
+	else
+		swprintf(text, 80, L"→ %.70ls", link->url.c_str());
+	Notice(v, text);
+}
+
+static void FollowLink(Viewer* v, const Link& link)
+{
+	if (link.page >= 0)
+	{
+		int n = PageCount(v);
+		int page = 0;
+		while (page < n - 1 && v->rects[page].bottom <= v->y)
+			++page;
+		const RECT& r = v->rects[page];
+		if (v->back.size() >= 100)
+			v->back.erase(v->back.begin());
+		v->back.push_back(std::make_pair(page, MulDiv(v->y - r.top, 10000, r.bottom - r.top)));
+		SetHover(v, -1, NULL);
+		GoToPage(v, link.page);
+		return;
+	}
+	// a book is not trusted: only addresses of the web and of mail are opened
+	const wchar_t* url = link.url.c_str();
+	if (!_wcsnicmp(url, L"http://", 7) || !_wcsnicmp(url, L"https://", 8) || !_wcsnicmp(url, L"mailto:", 7))
+		ShellExecuteW(v->frame, L"open", url, NULL, NULL, SW_SHOWNORMAL);
+	else
+		Notice(v, T(L"Це посилання не відкривається", L"Эта ссылка не открывается", L"This link cannot be opened"));
+}
+
+static void GoBack(Viewer* v)
+{
+	if (v->back.empty())
+		return;
+	std::pair<int, int> place = v->back.back();
+	v->back.pop_back();
+	if (place.first < PageCount(v))
+	{
+		const RECT& r = v->rects[place.first];
+		ScrollTo(v, v->x, r.top + MulDiv(place.second, r.bottom - r.top, 10000));
+	}
+	InvalidateRect(v->frame, NULL, FALSE);
+}
+
 // The selected words of a page, as first..last; false if none
 static bool SelectedRange(Viewer* v, int page, const vector<Word>& words, int* first, int* last)
 {
@@ -144,6 +231,20 @@ static void PaintSelection(Viewer* v, HDC dc, int page, const RECT& r)
 	std::map<int, PageText>::const_iterator it = v->doc->texts.find(page);
 	bool words = it != v->doc->texts.end()
 		&& SelectedRange(v, page, it->second.words, &first, &last);
+	if (v->hover >= 0 && v->hover / 8192 == page && it != v->doc->texts.end()
+			&& v->hover % 8192 < (int)it->second.links.size())
+	{
+		PartRect part = Rotated(it->second.links[v->hover % 8192].rect, v->rotate);
+		int w = r.right - r.left, h = r.bottom - r.top;
+		RECT box = { r.left + (int)(part.l * w), r.top + (int)(part.t * h),
+			r.left + (int)(part.r * w), r.top + (int)(part.b * h) };
+		SetDCBrushColor(dc, RGB(0, 150, 60));
+		for (int i = 0; i < v->S(2); ++i)
+		{
+			FrameRect(dc, &box, (HBRUSH)GetStockObject(DC_BRUSH));
+			InflateRect(&box, -1, -1);
+		}
+	}
 	if (!area && !words)
 		return;
 
@@ -471,6 +572,8 @@ static void SetViewCursor(Viewer* v)
 	int page, word;
 	if (v->drag == DRAG_AREA || (v->drag == DRAG_NONE && (v->areaMode || GetKeyState(VK_CONTROL) < 0)))
 		cursor = IDC_CROSS;
+	else if (v->drag == DRAG_NONE && LinkAt(v, pt.x, pt.y, NULL) >= 0)
+		cursor = IDC_HAND;
 	else if (v->drag == DRAG_TEXT || (v->drag == DRAG_NONE && WordAt(v, pt.x, pt.y, false, &page, &word)))
 		cursor = IDC_IBEAM;
 	SetCursor(LoadCursorW(NULL, cursor));
@@ -513,6 +616,7 @@ static void MouseDown(Viewer* v, UINT msg, int x, int y, WPARAM keys)
 	v->dragScroll.x = v->x;
 	v->dragScroll.y = v->y;
 	v->drag = DRAG_PAN;
+	v->clickLink = msg == WM_LBUTTONDOWN && !v->areaMode && !(keys & (MK_CONTROL | MK_SHIFT));
 
 	if (msg != WM_MBUTTONDOWN)
 	{
@@ -555,6 +659,15 @@ static void MouseMove(Viewer* v, int x, int y)
 {
 	v->mouse.x = x;
 	v->mouse.y = y;
+	if (v->drag == DRAG_NONE)
+	{
+		Link link;
+		int key = LinkAt(v, x, y, &link);
+		SetHover(v, key, &link);
+	}
+	// a drag is not a click any more
+	if (v->drag != DRAG_NONE && (abs(x - v->dragFrom.x) > 3 || abs(y - v->dragFrom.y) > 3))
+		v->clickLink = false;
 	if (v->drag == DRAG_PAN)
 		ScrollTo(v, v->dragScroll.x - (x - v->dragFrom.x), v->dragScroll.y - (y - v->dragFrom.y));
 	else if (v->drag != DRAG_NONE
@@ -613,7 +726,15 @@ static void MouseUp(Viewer* v, int x, int y)
 		return;
 	ReleaseCapture();	// resets v->drag
 	if (drag != DRAG_AREA)
+	{
+		Link link;
+		if (v->clickLink && LinkAt(v, x, y, &link) >= 0)
+		{
+			ClearSelection(v);
+			FollowLink(v, link);
+		}
 		return;
+	}
 
 	if (v->areaMode)
 	{

@@ -2,7 +2,10 @@
 // worker thread, under g_djvuLock.
 #pragma once
 
+#include <set>
 #include <string>
+#include "libdjvu/DjVuAnno.h"
+#include "libdjvu/GMapAreas.h"
 #include "libdjvu/DjVmNav.h"
 #include "libdjvu/DjVuText.h"
 
@@ -167,10 +170,20 @@ struct Word
 	int after;	// what follows: 0 nothing, 1 space, 2 new line
 };
 
+// A hyperlink. Unlike the words, its rectangle refers to the page as it is
+// meant to be shown (the orientation of the page already applied).
+struct Link
+{
+	PartRect rect;
+	int page;		// -1: not inside the document
+	std::wstring url;
+};
+
 struct PageText
 {
 	int orientation;
 	std::vector<Word> words;	// in reading order
+	std::vector<Link> links;
 };
 
 static PartRect ZoneRect(const DjVuTXT::Zone& zone, int width, int height)
@@ -240,6 +253,118 @@ static void ReadPageText(DjVuDocument* djvu, int page, PageText& out)
 	if (txt != NULL)
 		CollectWords(txt->page_zone, (const char*)txt->textUTF8, txt->textUTF8.length(),
 			width, height, out.words, 0, NULL);
+}
+
+// Copies the annotation chunks of a page file and of the files it includes
+static void CollectAnno(DjVuDocument* djvu, const GURL& url, GP<ByteStream> anno,
+	std::set<std::string>& seen, int depth, int* width, int* height, int* orientation)
+{
+	GP<DataPool> pool = djvu->request_data(NULL, url);
+	GP<IFFByteStream> iff = IFFByteStream::create(pool->get_stream());
+	GUTF8String id;
+	if (!iff->get_chunk(id))
+		return;
+	while (iff->get_chunk(id) != 0)
+	{
+		GP<ByteStream> chunk = iff->get_bytestream();
+		if (id == "INFO")
+		{
+			GP<DjVuInfo> info = DjVuInfo::create();
+			info->decode(*chunk);
+			*width = info->width;
+			*height = info->height;
+			*orientation = info->orientation;
+		}
+		else if (id == "FORM:ANNO")
+			anno->copy(*chunk);
+		else if (id == "ANTa" || id == "ANTz")
+		{
+			GP<IFFByteStream> copy = IFFByteStream::create(anno);
+			copy->put_chunk(id);
+			copy->copy(*chunk);
+			copy->close_chunk();
+		}
+		else if (id == "INCL" && depth < 4)
+		{
+			char name[512];
+			int n = (int)chunk->readall(name, sizeof(name) - 1);
+			while (n > 0 && (unsigned char)name[n - 1] <= ' ')
+				--n;
+			name[n] = 0;
+			const char* start = name;
+			while (*start && (unsigned char)*start <= ' ')
+				++start;
+			if (*start && seen.insert(start).second)
+			{
+				int w = 0, h = 0, o = 0;	// of the included file: not used
+				try
+				{
+					CollectAnno(djvu, djvu->id_to_url(GUTF8String(start)), anno, seen, depth + 1, &w, &h, &o);
+				}
+				catch (...)
+				{
+				}
+			}
+		}
+		iff->seek_close_chunk();
+	}
+}
+
+// "#246" a page number, "#+1" relative to this page, "#name" a file of the document
+static int LinkPage(DjVuDocument* djvu, const char* url, int from)
+{
+	if (url[0] != '#' || !url[1])
+		return -1;
+	const char* s = url + 1;
+	char* end = NULL;
+	long number = strtol(s, &end, 10);
+	int page = -1;
+	if (end != s && !*end)
+		page = (*s == '+' || *s == '-') ? from + (int)number : (int)number - 1;
+	else
+	{
+		try
+		{
+			page = djvu->id_to_page(GUTF8String(s));
+		}
+		catch (...)
+		{
+		}
+	}
+	return page >= 0 && page < djvu->get_pages_num() ? page : -1;
+}
+
+static void ReadPageLinks(DjVuDocument* djvu, int page, std::vector<Link>& out)
+{
+	GP<ByteStream> stream = ByteStream::create();
+	std::set<std::string> seen;
+	int width = 0, height = 0, orientation = 0;
+	CollectAnno(djvu, djvu->page_to_url(page), stream, seen, 0, &width, &height, &orientation);
+	if (stream->tell() <= 0 || width <= 0 || height <= 0)
+		return;
+	if (orientation & 1)
+		std::swap(width, height);
+
+	stream->seek(0);
+	GP<DjVuAnno> anno = DjVuAnno::create();
+	anno->decode(stream);
+	if (anno->ant == NULL)
+		return;
+	for (GPosition pos = anno->ant->map_areas; pos && out.size() < 5000; ++pos)
+	{
+		GP<GMapArea> area = anno->ant->map_areas[pos];
+		if (area == NULL || area->url.length() == 0)
+			continue;
+		GRect box = area->get_bound_rect();
+		Link link;
+		link.rect.l = (float)box.xmin / width;
+		link.rect.r = (float)box.xmax / width;
+		link.rect.t = 1.0f - (float)box.ymax / height;
+		link.rect.b = 1.0f - (float)box.ymin / height;
+		link.url = FromUtf8((const char*)area->url, area->url.length());
+		link.page = LinkPage(djvu, (const char*)area->url, page);
+		out.push_back(link);
+	}
 }
 
 // Searches one page. needle is already lower case unless matchCase.

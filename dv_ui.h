@@ -120,6 +120,8 @@ static void RestoreLastPage(Viewer* v)
 static void ResetFile(Viewer* v, const wchar_t* path)
 {
 	v->restorePending = true;
+	v->back.clear();
+	v->hover = -1;
 	const wchar_t* name = wcsrchr(path, L'\\');
 	name = name ? name + 1 : path;
 	wcsncpy(v->fileName, name, MAX_PATH - 1);
