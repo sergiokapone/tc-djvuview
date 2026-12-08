@@ -1,0 +1,6 @@
+[plugininstall]
+description=DjVuView - DjVu viewer (Lister plugin), prototype
+type=wlx
+file=DjVuView.wlx
+defaultdir=DjVuView
+version=0.1

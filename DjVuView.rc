@@ -1,0 +1,34 @@
+#include <winver.h>
+#ifdef BIT64
+#define ORIG "DjVuView.wlx64"
+#else
+#define ORIG "DjVuView.wlx"
+#endif
+1 VERSIONINFO
+FILEVERSION 0,1,0,0
+PRODUCTVERSION 0,1,0,0
+FILEFLAGSMASK 0x3fL
+FILEFLAGS 0x0L
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_DLL
+FILESUBTYPE VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "Sergiy Ponomarenko (sergiokapone)"
+            VALUE "FileDescription", "DjVuView - DjVu Lister plugin for Total Commander (GPL)"
+            VALUE "FileVersion", "0.1.0.0"
+            VALUE "InternalName", "DjVuView"
+            VALUE "LegalCopyright", "GPL v2+. libdjvu (C) AT&T, LizardTech; WinDjView (C) Andrew Zhezherun"
+            VALUE "OriginalFilename", ORIG
+            VALUE "ProductName", "DjVuView"
+            VALUE "ProductVersion", "0.1"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

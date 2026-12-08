@@ -1,0 +1,8 @@
+# build output and local settings
+obj*/
+libdjvu/Objs*/
+libdjvu/*.lib
+*.wlx
+*.wlx64
+*.ini
+release/*.zip
