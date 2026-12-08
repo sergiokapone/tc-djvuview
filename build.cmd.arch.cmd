@@ -8,6 +8,9 @@ set "OUT=DjVuView.wlx"
 set "RCDEF="
 if /i "%2"=="x64" set "ARCH=X64=1" & set "SUF=64" & set "OUT=DjVuView.wlx64" & set "RCDEF=/dBIT64"
 
+rem __FILE__ in the error checks of libdjvu would put the full path of this folder into the plugin
+set "CL="/d1trimfile:%~dp0\" %CL%"
+
 pushd "%~dp0libdjvu"
 nmake /nologo %3 %ARCH% || exit /b 1
 popd
