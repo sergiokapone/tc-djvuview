@@ -1,6 +1,6 @@
 # DjVuView
 
-Lightweight DjVu viewer for Total Commander Lister (F3, Ctrl+Q), 32 and 64 bit. Version 1.0.
+Lightweight DjVu viewer for Total Commander Lister (F3, Ctrl+Q), 32 and 64 bit. Version 1.1.
 
 * continuous scrolling, fit width / whole page / any zoom, rotation, inverted colours
 * document contents and own bookmarks in a side panel
@@ -8,13 +8,16 @@ Lightweight DjVu viewer for Total Commander Lister (F3, Ctrl+Q), 32 and 64 bit. 
 * a book opens at the place where it was closed (can be switched off)
 * copying of selected text, of a selected area as a picture and of a whole page;
   saving an area or a page as PNG in the resolution of the scan
-* text search with highlighting (books with a text layer), also through Lister's search dialog
+* text search with highlighting (books with a text layer), also through Lister's search dialog;
+  the Cyrillic letters ie and io count as one unless the case must match
+* a book found by the [GrepFS](https://github.com/sergiokapone/tc-grepfs) plugin (1.5) opens on the
+  found page with the text highlighted
 * Ukrainian, Russian, English interface; dark theme as in Total Commander
 * no dependencies except Windows system DLLs; settings next to the plugin
 
 ## Install
 
-Download `DjVuView-1.0.zip` from the
+Download `DjVuView-1.1.zip` from the
 [releases](https://github.com/sergiokapone/tc-djvuview/releases), open it in Total Commander
 and confirm the installation. If another viewer already takes DjVu files, move DjVuView above
 it: Configuration - Options - Plugins - Lister plugins.
@@ -52,6 +55,12 @@ Settings: the ⚙ button in the bottom bar or the right-click menu; changes appl
 `build.cmd` makes `DjVuView.wlx` and `DjVuView.wlx64` with the Microsoft C++ compiler.
 Set the `MSVC` variable to the folder with `vcvars32` / `vcvars64`, for example
 `set MSVC=C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build`.
+
+## Version history
+
+* **1.1** (2026-12-08): opens on the page found by GrepFS 1.5 and highlights the text (the remembered
+  reading place is kept); search treats the Cyrillic ie and io as one letter.
+* **1.0** (2026-12-08): first release.
 
 ## Source and licence
 

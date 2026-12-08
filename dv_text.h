@@ -367,7 +367,18 @@ static void ReadPageLinks(DjVuDocument* djvu, int page, std::vector<Link>& out)
 	}
 }
 
-// Searches one page. needle is already lower case unless matchCase.
+// For a search without case: lower case, and the Cyrillic io as ie (books print either)
+static void FoldText(std::wstring& s)
+{
+	if (s.empty())
+		return;
+	CharLowerBuffW(&s[0], (DWORD)s.size());
+	for (size_t i = 0; i < s.size(); ++i)
+		if (s[i] == 0x451)
+			s[i] = 0x435;
+}
+
+// Searches one page. needle is already folded unless matchCase.
 // Returns false if the page has no text layer.
 static bool SearchPage(DjVuDocument* djvu, int page, const std::wstring& needle,
 	bool matchCase, bool wholeWords, std::vector<Match>& matches, int* orientation)
@@ -415,7 +426,7 @@ static bool SearchPage(DjVuDocument* djvu, int page, const std::wstring& needle,
 	if (hay.empty())
 		return true;
 	if (!matchCase)
-		CharLowerBuffW(&hay[0], (DWORD)hay.size());
+		FoldText(hay);
 
 	for (size_t at = hay.find(needle); at != std::wstring::npos && matches.size() < 1000;
 		at = hay.find(needle, at + needle.size()))

@@ -887,6 +887,8 @@ struct Viewer
 	bool sidebar;		// wanted by the user
 	int sideWidth, wheelStep;
 	bool rememberPage, restorePending;
+	int hitPage, hitFlags;		// the found page of a GrepFS result, from 1; 0 = none
+	std::wstring hitText;
 	bool treeFilled;
 	int outlineCount;
 	vector<int> marks;	// own bookmarks, page numbers

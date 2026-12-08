@@ -64,6 +64,29 @@ static void HistoryPath(wchar_t* out)
 		wcscpy(dot, L".history.ini");
 }
 
+static void ShowHit(Viewer* v);
+
+// A file opened from the results of the GrepFS plugin: it knows the page and the searched text
+static void AskSearchPlugin(Viewer* v, const wchar_t* path)
+{
+	v->hitPage = v->hitFlags = 0;
+	v->hitText.clear();
+	static const wchar_t* const names[] = { L"GrepFS.wfx64", L"GrepFS.wlx64", L"GrepFS.wfx", L"GrepFS.wlx" };
+	for (int i = 0; i < 4; ++i)
+	{
+		HMODULE module = GetModuleHandleW(names[i]);
+		typedef int (__stdcall *Hit)(const wchar_t*, wchar_t*, int, int*);
+		Hit hit = module ? (Hit)GetProcAddress(module, "GrepFSHit") : NULL;
+		if (!hit)
+			continue;
+		wchar_t text[512] = L"";
+		v->hitPage = std::max(0, hit(path, text, 512, &v->hitFlags));
+		if (v->hitPage)
+			v->hitText = text;
+		return;
+	}
+}
+
 static void SaveLastPage(Viewer* v)
 {
 	// not if the document never got as far as showing the remembered place
@@ -74,6 +97,9 @@ static void SaveLastPage(Viewer* v)
 	int page = 0;
 	while (page < n - 1 && v->rects[page].bottom <= v->y)
 		++page;
+	// opened on a found page and not read further: the remembered place stays
+	if (v->hitPage > 0 && abs(page - (v->hitPage - 1)) <= 1)
+		return;
 	const RECT& r = v->rects[page];
 	int offset = MulDiv(v->y - r.top, 10000, r.bottom - r.top);
 
@@ -97,6 +123,13 @@ static void RestoreLastPage(Viewer* v)
 	if (!v->restorePending || PageCount(v) == 0 || v->ch <= 0)
 		return;
 	v->restorePending = false;
+	if (v->hitPage > PageCount(v))
+		v->hitPage = 0;
+	if (v->hitPage > 0)
+	{
+		ShowHit(v);
+		return;
+	}
 	if (!v->rememberPage)
 		return;
 
@@ -120,6 +153,7 @@ static void RestoreLastPage(Viewer* v)
 static void ResetFile(Viewer* v, const wchar_t* path)
 {
 	v->restorePending = true;
+	AskSearchPlugin(v, path);
 	v->back.clear();
 	v->hover = -1;
 	const wchar_t* name = wcsrchr(path, L'\\');
@@ -453,12 +487,9 @@ static void RequestSearch(Viewer* v, int page, bool backwards)
 	InvalidateRect(v->frame, NULL, FALSE);
 }
 
-static void StartSearch(Viewer* v, const wchar_t* text, bool matchCase, bool wholeWords,
-	bool backwards, bool fromCurrent)
+// The text as the pages are compared with it: single spaces, folded unless matchCase
+static std::wstring NeedleOf(const wchar_t* text, bool matchCase)
 {
-	if (!v->doc || PageCount(v) == 0)
-		return;
-
 	std::wstring needle;
 	for (const wchar_t* p = text; *p; ++p)
 	{
@@ -469,10 +500,20 @@ static void StartSearch(Viewer* v, const wchar_t* text, bool matchCase, bool who
 	}
 	if (!needle.empty() && needle[needle.size() - 1] == L' ')
 		needle.resize(needle.size() - 1);
+	if (!matchCase)
+		FoldText(needle);
+	return needle;
+}
+
+static void StartSearch(Viewer* v, const wchar_t* text, bool matchCase, bool wholeWords,
+	bool backwards, bool fromCurrent)
+{
+	if (!v->doc || PageCount(v) == 0)
+		return;
+
+	std::wstring needle = NeedleOf(text, matchCase);
 	if (needle.empty())
 		return;
-	if (!matchCase)
-		CharLowerBuffW(&needle[0], (DWORD)needle.size());
 
 	EnterCriticalSection(&v->doc->cs);
 	Search& s = v->doc->search;
@@ -507,6 +548,36 @@ static void StartSearch(Viewer* v, const wchar_t* text, bool matchCase, bool who
 
 	v->current = backwards ? -1 : 0;
 	RequestSearch(v, CurrentPage(v), backwards);
+}
+
+// The found page of a GrepFS result: go there and mark the searched text on it. The search stays on that page,
+// so a text this viewer does not find there (a word hyphenated at a line end) does not lead away
+static void ShowHit(Viewer* v)
+{
+	int page = v->hitPage - 1;
+	GoToPage(v, page);
+	bool matchCase = (v->hitFlags & 1) != 0;
+	std::wstring needle = NeedleOf(v->hitText.c_str(), matchCase);
+	if (needle.empty())
+		return;
+	ShowWindow(v->find, SW_SHOW);
+	SetWindowTextW(v->find, v->hitText.c_str());
+	v->current = 0;
+	EnterCriticalSection(&v->doc->cs);
+	Search& s = v->doc->search;
+	s.needle = needle;
+	s.matchCase = matchCase;
+	s.wholeWords = (v->hitFlags & 2) != 0;
+	s.backwards = s.anyText = false;
+	s.page = page;
+	s.left = 1;
+	s.matches.clear();
+	s.state = SEARCH_RUNNING;
+	++s.serial;
+	LeaveCriticalSection(&v->doc->cs);
+	SetEvent(v->doc->wake);
+	InvalidateRect(v->view, NULL, FALSE);
+	InvalidateRect(v->frame, NULL, FALSE);
 }
 
 // Next / previous match of the text in the search box
