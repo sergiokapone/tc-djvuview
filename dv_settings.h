@@ -23,7 +23,7 @@ struct SettingItem
 
 static const SettingItem g_settings[] = {
 	{ SK_LIST, L"ZoomMode", L"1", L"Масштаб (пам'ятається останній)", L"Масштаб (запоминается последний)",
-		L"Zoom (the last one is remembered)", L"1|2|0" },
+		L"Zoom (the last one is remembered)", L"1|3|2|0" },
 	{ SK_NUMBER, L"Zoom", L"100", L"Власний масштаб, %", L"Свой масштаб, %", L"Custom zoom, %", NULL },
 	{ SK_NUMBER, L"WheelStep", L"100", L"Крок колеса миші, пікселів", L"Шаг колеса мыши, пикселей",
 		L"Mouse wheel step, pixels", NULL },
@@ -47,6 +47,7 @@ static const wchar_t* ValueName(const wchar_t* key, const wchar_t* value)
 	if (!wcscmp(key, L"ZoomMode"))
 		return value[0] == L'1' ? T(L"по ширині", L"по ширине", L"fit width")
 			: value[0] == L'2' ? T(L"сторінка цілком", L"страница целиком", L"whole page")
+			: value[0] == L'3' ? T(L"по висоті", L"по высоте", L"fit height")
 			: T(L"власний", L"свой", L"custom");
 	if (!wcscmp(value, L"auto"))
 		return T(L"як у Total Commander", L"как в Total Commander", L"as in Total Commander");
@@ -431,7 +432,7 @@ static bool SettingsWindow(HWND from, int dpi)
 static void ReadViewSettings(Viewer* v)
 {
 	v->zoomMode = GetPrivateProfileIntW(L"DjVuView", L"ZoomMode", ZOOM_WIDTH, g_ini);
-	if (v->zoomMode < ZOOM_CUSTOM || v->zoomMode > ZOOM_PAGE)
+	if (v->zoomMode < ZOOM_CUSTOM || v->zoomMode > ZOOM_HEIGHT)
 		v->zoomMode = ZOOM_WIDTH;
 	v->zoom = std::max(5, std::min((int)GetPrivateProfileIntW(L"DjVuView", L"Zoom", 100, g_ini), 800)) / 100.0;
 	v->invert = GetPrivateProfileIntW(L"DjVuView", L"Invert", 0, g_ini) != 0;

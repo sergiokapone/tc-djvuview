@@ -55,7 +55,7 @@ static bool WordAt(Viewer* v, int x, int y, bool nearest, int* page, int* word)
 		const vector<Word>& words = it->second.words;
 		for (size_t i = 0; i < words.size(); ++i)
 		{
-			PartRect r = Rotated(words[i].rect, it->second.orientation + v->rotate);
+			PartRect r = Rotated(words[i].rect, it->second.orientation + v->Rot(p));
 			float dx = std::max(std::max(r.l - fx, fx - r.r), 0.0f);
 			float dy = std::max(std::max(r.t - fy, fy - r.b), 0.0f);
 			if (!nearest && (dx > 0.004f || dy > 0.002f))
@@ -89,7 +89,7 @@ static int LinkAt(Viewer* v, int x, int y, Link* out)
 		const vector<Link>& links = it->second.links;
 		for (size_t i = 0; i < links.size() && key < 0; ++i)
 		{
-			PartRect r = Rotated(links[i].rect, v->rotate);
+			PartRect r = Rotated(links[i].rect, v->Rot(page));
 			if (fx >= r.l && fx <= r.r && fy >= r.t && fy <= r.b)
 			{
 				key = page * 8192 + (int)i;
@@ -234,7 +234,7 @@ static void PaintSelection(Viewer* v, HDC dc, int page, const RECT& r)
 	if (v->hover >= 0 && v->hover / 8192 == page && it != v->doc->texts.end()
 			&& v->hover % 8192 < (int)it->second.links.size())
 	{
-		PartRect part = Rotated(it->second.links[v->hover % 8192].rect, v->rotate);
+		PartRect part = Rotated(it->second.links[v->hover % 8192].rect, v->Rot(page));
 		int w = r.right - r.left, h = r.bottom - r.top;
 		RECT box = { r.left + (int)(part.l * w), r.top + (int)(part.t * h),
 			r.left + (int)(part.r * w), r.top + (int)(part.b * h) };
@@ -261,7 +261,7 @@ static void PaintSelection(Viewer* v, HDC dc, int page, const RECT& r)
 		HRGN region = CreateRectRgn(0, 0, 0, 0);
 		for (size_t i = 0; i < blocks.size(); ++i)
 		{
-			RECT b = PartOnPage(v, blocks[i], it->second.orientation, r);
+			RECT b = PartOnPage(v, page, blocks[i], it->second.orientation, r);
 			HRGN one = CreateRectRgnIndirect(&b);
 			CombineRgn(region, region, one, RGN_OR);
 			DeleteObject(one);
@@ -375,7 +375,7 @@ static std::wstring AreaText(Viewer* v)
 	{
 		for (size_t i = 0; i < it->second.words.size(); ++i)
 		{
-			PartRect r = Rotated(it->second.words[i].rect, it->second.orientation + v->rotate);
+			PartRect r = Rotated(it->second.words[i].rect, it->second.orientation + v->Rot(v->areaPage));
 			float x = (r.l + r.r) / 2, y = (r.t + r.b) / 2;
 			if (x >= v->area.l && x <= v->area.r && y >= v->area.t && y <= v->area.b)
 				AppendWord(out, it->second.words[i]);
@@ -395,7 +395,7 @@ static void RequestClip(Viewer* v, int page, const PartRect& part, const wchar_t
 	EnterCriticalSection(&v->doc->cs);
 	v->doc->clip.pending = true;
 	v->doc->clip.page = page;
-	v->doc->clip.rotate = v->rotate;
+	v->doc->clip.rotate = v->Rot(page);
 	v->doc->clip.part = part;
 	v->doc->clip.file = file;
 	LeaveCriticalSection(&v->doc->cs);
@@ -440,7 +440,7 @@ static void SaveAsPng(Viewer* v, int page, const PartRect& part)
 	GetPrivateProfileStringW(L"DjVuView", L"SaveFolder", v->folder, folder, MAX_PATH, g_ini);
 
 	Doc* doc = v->doc;
-	int rotate = v->rotate;
+	int rotate = v->Rot(page);
 	HWND frame = v->frame;
 	OPENFILENAMEW ofn = {};
 	ofn.lStructSize = sizeof(ofn);
@@ -455,7 +455,7 @@ static void SaveAsPng(Viewer* v, int page, const PartRect& part)
 	BOOL chosen = GetSaveFileNameW(&ofn);
 	DarkMenus(false);
 	// the window may have moved to another file meanwhile
-	if (!chosen || !IsWindow(frame) || v->doc != doc || v->rotate != rotate)
+	if (!chosen || !IsWindow(frame) || v->doc != doc || v->Rot(page) != rotate)
 		return;
 
 	wchar_t dir[MAX_PATH];

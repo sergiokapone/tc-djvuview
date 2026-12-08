@@ -64,7 +64,7 @@ static CRITICAL_SECTION g_djvuLock;	// one libdjvu operation at a time
 //////////////////////////////////////////////////////////////////////////////
 // Settings, language, theme
 
-enum { ZOOM_CUSTOM = 0, ZOOM_WIDTH = 1, ZOOM_PAGE = 2 };
+enum { ZOOM_CUSTOM = 0, ZOOM_WIDTH = 1, ZOOM_PAGE = 2, ZOOM_HEIGHT = 3 };
 enum { LANG_UK, LANG_RU, LANG_EN };
 
 static wchar_t g_ini[MAX_PATH];
@@ -870,14 +870,17 @@ static bool IsDjVu(const wchar_t* path)
 
 enum {
 	CMD_PREV = 100, CMD_NEXT, CMD_FIRST, CMD_LAST, CMD_GOTO,
-	CMD_ZOOMIN, CMD_ZOOMOUT, CMD_FITWIDTH, CMD_FITPAGE, CMD_ACTUAL,
+	CMD_ZOOMIN, CMD_ZOOMOUT, CMD_FITWIDTH, CMD_FITHEIGHT, CMD_FITPAGE, CMD_ACTUAL,
 	CMD_ROTATERIGHT, CMD_ROTATELEFT, CMD_INVERT,
 	CMD_SIDEBAR, CMD_FIND, CMD_FINDNEXT, CMD_FINDPREV, CMD_ADDMARK, CMD_DELMARK, CMD_SETTINGS,
 	CMD_COPY, CMD_SELECTPAGE, CMD_AREA, CMD_COPYPAGE,
-	CMD_SAVE, CMD_SAVEPAGE, CMD_BACK
+	CMD_SAVE, CMD_SAVEPAGE, CMD_BACK, CMD_PAGERIGHT, CMD_PAGELEFT, CMD_ROTRESET
 };
 
-enum { CHIP_BACK, CHIP_SIDE, CHIP_PAGE, CHIP_ZOOM, CHIP_ROTATE, CHIP_INVERT, CHIP_FIND, CHIP_AREA, CHIP_SETTINGS, CHIP_MENU, CHIP_COUNT };
+// buttons of the bar from the left; those after CHIP_NEXT stand on the right
+enum { CHIP_SIDE, CHIP_BACK, CHIP_PREV, CHIP_PAGE, CHIP_NEXT,
+	CHIP_ZOOMOUT, CHIP_ZOOM, CHIP_ZOOMIN, CHIP_FITWIDTH, CHIP_FITHEIGHT, CHIP_FITPAGE, CHIP_AREA, CHIP_ROTATE, CHIP_INVERT, CHIP_FIND,
+	CHIP_INFO, CHIP_SETTINGS, CHIP_MENU, CHIP_COUNT };
 
 #define MARK_FLAG 0x40000000	// tree item of an own bookmark
 
@@ -900,8 +903,20 @@ struct Viewer
 
 	int zoomMode;
 	double zoom;		// 1.0 = natural size of the page on the screen
-	int rotate;
+	int rotate;		// of all pages, quarter turns counterclockwise
+	std::map<int, int> turns;	// extra turns of single pages
 	bool invert;
+	HWND tips;
+	int barHover;		// button of the bar under the mouse
+
+	// a whole height of a page is on screen: wheel and PgDn go page by page
+	bool Paged() const { return zoomMode == ZOOM_PAGE || zoomMode == ZOOM_HEIGHT; }
+
+	int Rot(int page) const
+	{
+		std::map<int, int>::const_iterator it = turns.find(page);
+		return (rotate + (it == turns.end() ? 0 : it->second)) % 4;
+	}
 
 	int dpi;
 	int cw, ch;		// client size of the view
@@ -930,7 +945,7 @@ struct Viewer
 };
 
 static int PageCount(Viewer* v) { return (int)v->rects.size(); }
-static int BarHeight(Viewer* v) { return v->S(24); }
+static int BarHeight(Viewer* v) { return v->S(34); }
 
 static int CurrentPage(Viewer* v)
 {
@@ -961,15 +976,37 @@ static void ComputeLayout(Viewer* v)
 	EnterCriticalSection(&v->doc->cs);
 	size_t n = v->doc->pages.size();
 	v->rects.resize(n);
+	// Fit height: decided from the height without the horizontal scroll bar,
+	// so that showing the bar cannot change the decision (and flicker)
+	int tall = v->ch;
+	if (v->zoomMode == ZOOM_HEIGHT)
+	{
+		int bar = GetSystemMetrics(SM_CYHSCROLL);
+		if (GetWindowLongW(v->view, GWL_STYLE) & WS_HSCROLL)
+			tall += bar;
+		for (size_t i = 0; i < n; ++i)
+		{
+			PageSize p = v->doc->pages[i];
+			if (v->Rot((int)i) & 1)
+				std::swap(p.w, p.h);
+			if ((double)p.w * (tall - 2 * gap) / p.h > v->cw - 2 * gap)
+			{
+				tall -= bar;
+				break;
+			}
+		}
+	}
 	int y = gap, maxW = 0;
 	for (size_t i = 0; i < n; ++i)
 	{
 		PageSize p = v->doc->pages[i];
-		if (v->rotate & 1)
+		if (v->Rot((int)i) & 1)
 			std::swap(p.w, p.h);
 
 		double scale = v->zoom * v->dpi / p.dpi;
-		if (v->zoomMode != ZOOM_CUSTOM)
+		if (v->zoomMode == ZOOM_HEIGHT)
+			scale = (double)std::max(tall - 2 * gap, 20) / p.h;
+		else if (v->zoomMode != ZOOM_CUSTOM)
 		{
 			scale = (double)std::max(v->cw - 2 * gap, 20) / p.w;
 			if (v->zoomMode == ZOOM_PAGE)
@@ -1052,7 +1089,7 @@ static void UpdateWanted(Viewer* v)
 		key.page = page;
 		key.w = v->rects[page].right - v->rects[page].left;
 		key.h = v->rects[page].bottom - v->rects[page].top;
-		key.rotate = v->rotate;
+		key.rotate = v->Rot(page);
 		key.invert = v->invert;
 		// very large zoom: render less and stretch on screen
 		double pixels = (double)key.w * key.h;
@@ -1138,7 +1175,7 @@ static double EffectiveZoom(Viewer* v)
 	if (i < (int)v->doc->pages.size())
 	{
 		const PageSize& p = v->doc->pages[i];
-		int pw = (v->rotate & 1) ? p.h : p.w;
+		int pw = (v->Rot(i) & 1) ? p.h : p.w;
 		zoom = (double)(v->rects[i].right - v->rects[i].left) / pw * p.dpi / v->dpi;
 	}
 	LeaveCriticalSection(&v->doc->cs);
@@ -1158,6 +1195,7 @@ static void SetZoom(Viewer* v, int mode, double zoom, POINT anchor)
 #include "dv_ui.h"
 #include "dv_settings.h"
 #include "dv_select.h"
+#include "dv_toolbar.h"
 
 static void ShowPageEdit(Viewer* v)
 {
@@ -1188,10 +1226,11 @@ static void Command(Viewer* v, int cmd)
 	case CMD_ZOOMIN:    SetZoom(v, ZOOM_CUSTOM, EffectiveZoom(v) * 1.2, centre); break;
 	case CMD_ZOOMOUT:   SetZoom(v, ZOOM_CUSTOM, EffectiveZoom(v) / 1.2, centre); break;
 	case CMD_FITWIDTH:  SetZoom(v, ZOOM_WIDTH, v->zoom, top); break;
+	case CMD_FITHEIGHT:
 	case CMD_FITPAGE:
 		{
 			int page = CurrentPage(v);
-			SetZoom(v, ZOOM_PAGE, v->zoom, top);
+			SetZoom(v, cmd == CMD_FITPAGE ? ZOOM_PAGE : ZOOM_HEIGHT, v->zoom, top);
 			GoToPage(v, page);
 		}
 		break;
@@ -1203,6 +1242,24 @@ static void Command(Viewer* v, int cmd)
 			v->hasArea = false;
 			// GPixmap::rotate turns counterclockwise
 			v->rotate = (v->rotate + (cmd == CMD_ROTATERIGHT ? 3 : 1)) % 4;
+			ComputeLayout(v);
+			GoToPage(v, page);
+		}
+		break;
+	case CMD_PAGERIGHT:
+	case CMD_PAGELEFT:
+	case CMD_ROTRESET:
+		if (PageCount(v))
+		{
+			int page = CurrentPage(v);
+			v->hasArea = false;
+			if (cmd == CMD_ROTRESET)
+			{
+				v->rotate = 0;
+				v->turns.clear();
+			}
+			else
+				v->turns[page] = (v->turns[page] + (cmd == CMD_PAGERIGHT ? 3 : 1)) % 4;
 			ComputeLayout(v);
 			GoToPage(v, page);
 		}
@@ -1306,12 +1363,13 @@ static void ShowMenu(Viewer* v, POINT screen)
 	AppendMenuW(menu, off, CMD_ZOOMOUT, T(L"Зменшити\t-", L"Уменьшить\t-", L"Zoom out\t-"));
 	AppendMenuW(menu, off | (v->zoomMode == ZOOM_WIDTH ? MF_CHECKED : 0), CMD_FITWIDTH,
 		T(L"По ширині\t/", L"По ширине\t/", L"Fit width\t/"));
+	AppendMenuW(menu, off | (v->zoomMode == ZOOM_HEIGHT ? MF_CHECKED : 0), CMD_FITHEIGHT,
+		T(L"По висоті\tCtrl+2", L"По высоте\tCtrl+2", L"Fit height\tCtrl+2"));
 	AppendMenuW(menu, off | (v->zoomMode == ZOOM_PAGE ? MF_CHECKED : 0), CMD_FITPAGE,
 		T(L"Сторінка цілком\t*", L"Страница целиком\t*", L"Fit page\t*"));
 	AppendMenuW(menu, off, CMD_ACTUAL, L"100%\tCtrl+1");
 	AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
-	AppendMenuW(menu, off, CMD_ROTATERIGHT, T(L"Повернути праворуч\tR", L"Повернуть вправо\tR", L"Rotate right\tR"));
-	AppendMenuW(menu, off, CMD_ROTATELEFT, T(L"Повернути ліворуч\tShift+R", L"Повернуть влево\tShift+R", L"Rotate left\tShift+R"));
+	AppendMenuW(menu, MF_POPUP, (UINT_PTR)RotateMenu(v), T(L"Поворот", L"Поворот", L"Rotate"));
 	AppendMenuW(menu, off | (v->invert ? MF_CHECKED : 0), CMD_INVERT,
 		T(L"Інвертувати кольори\tI", L"Инвертировать цвета\tI", L"Invert colors\tI"));
 
@@ -1374,7 +1432,7 @@ static void PaintView(Viewer* v, HDC target)
 			for (size_t k = 0; k < v->doc->cache.size() && !exact; ++k)
 			{
 				const CacheItem& c = v->doc->cache[k];
-				if (c.key.page == i && c.key.rotate == v->rotate && c.bitmap
+				if (c.key.page == i && c.key.rotate == v->Rot(i) && c.bitmap
 						&& (!stale || c.used > stale->used))
 					stale = &c;
 			}
@@ -1425,67 +1483,6 @@ static void PaintView(Viewer* v, HDC target)
 	DeleteDC(dc);
 }
 
-static void PaintBar(Viewer* v, HDC dc)
-{
-	RECT client;
-	GetClientRect(v->frame, &client);
-	RECT bar = client;
-	bar.top = bar.bottom - BarHeight(v);
-	Fill(dc, bar, g_dark ? RGB(45, 45, 45) : GetSysColor(COLOR_BTNFACE));
-
-	HGDIOBJ old = SelectObject(dc, v->font);
-	SetBkMode(dc, TRANSPARENT);
-	SetTextColor(dc, g_dark ? RGB(220, 220, 220) : GetSysColor(COLOR_BTNTEXT));
-
-	wchar_t text[CHIP_COUNT][64];
-	int n = PageCount(v);
-	wcscpy(text[CHIP_SIDE], T(L"Зміст", L"Содержание", L"Contents"));
-	wcscpy(text[CHIP_FIND], T(L"Пошук", L"Поиск", L"Find"));
-	swprintf(text[CHIP_PAGE], 64, L"%ls %d / %d", T(L"Стор.", L"Стр.", L"Page"), n ? CurrentPage(v) + 1 : 0, n);
-	swprintf(text[CHIP_ZOOM], 64, L"%d%%%ls", (int)(EffectiveZoom(v) * 100 + 0.5),
-		v->zoomMode == ZOOM_WIDTH ? T(L" · по ширині", L" · по ширине", L" · width")
-		: v->zoomMode == ZOOM_PAGE ? T(L" · сторінка", L" · страница", L" · page") : L"");
-	wcscpy(text[CHIP_ROTATE], L"⟳");
-	wcscpy(text[CHIP_INVERT], v->invert ? L"◑ ✓" : L"◑");
-	wcscpy(text[CHIP_MENU], L"≡");
-	wcscpy(text[CHIP_SETTINGS], L"⚙");
-	wcscpy(text[CHIP_AREA], v->areaMode ? L"▭ ✓" : L"▭");
-	swprintf(text[CHIP_BACK], 64, L"← %ls", T(L"Назад", L"Назад", L"Back"));
-
-	int x = v->S(4);
-	for (int i = 0; i < CHIP_COUNT; ++i)
-	{
-		// there only while there is something to go back to
-		if (i == CHIP_BACK && v->back.empty())
-		{
-			SetRectEmpty(&v->chips[i]);
-			continue;
-		}
-		SIZE size;
-		GetTextExtentPoint32W(dc, text[i], (int)wcslen(text[i]), &size);
-		SetRect(&v->chips[i], x, bar.top, x + std::max((int)size.cx + v->S(16), v->S(30)), bar.bottom);
-		DrawTextW(dc, text[i], -1, &v->chips[i], DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-		x = v->chips[i].right + v->S(4);
-	}
-
-	if (v->notice[0] && !IsWindowVisible(v->find))
-	{
-		RECT status = { x + v->S(8), bar.top, bar.right, bar.bottom };
-		DrawTextW(dc, v->notice, -1, &status, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-	}
-
-	if (IsWindowVisible(v->find))
-	{
-		int w = v->S(200);
-		MoveWindow(v->find, x, bar.top + 1, w, bar.bottom - bar.top - 2, TRUE);
-		RECT status = { x + w + v->S(8), bar.top, bar.right, bar.bottom };
-		wchar_t line[96];
-		SearchStatus(v, line, 96);
-		DrawTextW(dc, line, -1, &status, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-	}
-	SelectObject(dc, old);
-}
-
 //////////////////////////////////////////////////////////////////////////////
 // Window procedures
 
@@ -1504,6 +1501,8 @@ static bool OnKey(Viewer* v, WPARAM key)
 		{
 		case VK_PRIOR: Command(v, CMD_PREV); return true;
 		case VK_NEXT:  Command(v, CMD_NEXT); return true;
+		case 'R':      Command(v, shift ? CMD_ROTATERIGHT : CMD_PAGERIGHT); return true;
+		case 'L':      Command(v, shift ? CMD_ROTATELEFT : CMD_PAGELEFT); return true;
 		case VK_HOME:  Command(v, CMD_FIRST); return true;
 		case VK_END:   Command(v, CMD_LAST); return true;
 		case 'G':      Command(v, CMD_GOTO); return true;
@@ -1515,6 +1514,7 @@ static bool OnKey(Viewer* v, WPARAM key)
 		case 'D':      Command(v, CMD_ADDMARK); return true;
 		case '0':      Command(v, CMD_FITWIDTH); return true;
 		case '1':      Command(v, CMD_ACTUAL); return true;
+		case '2':      Command(v, CMD_FITHEIGHT); return true;
 		case VK_ADD: case VK_OEM_PLUS:       Command(v, CMD_ZOOMIN); return true;
 		case VK_SUBTRACT: case VK_OEM_MINUS: Command(v, CMD_ZOOMOUT); return true;
 		}
@@ -1533,11 +1533,11 @@ static bool OnKey(Viewer* v, WPARAM key)
 		return true;
 	case VK_PRIOR:
 	case VK_BACK:
-		if (v->zoomMode == ZOOM_PAGE) Command(v, CMD_PREV); else ScrollTo(v, v->x, v->y - page);
+		if (v->Paged()) Command(v, CMD_PREV); else ScrollTo(v, v->x, v->y - page);
 		return true;
 	case VK_NEXT:
 	case VK_SPACE:
-		if (v->zoomMode == ZOOM_PAGE) Command(v, CMD_NEXT); else ScrollTo(v, v->x, v->y + page);
+		if (v->Paged()) Command(v, CMD_NEXT); else ScrollTo(v, v->x, v->y + page);
 		return true;
 	case VK_HOME:  Command(v, CMD_FIRST); return true;
 	case VK_END:   Command(v, CMD_LAST); return true;
@@ -1619,7 +1619,7 @@ static LRESULT CALLBACK ViewProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 				int page = CurrentPage(v);
 				v->cw = r.right;
 				v->ch = r.bottom;
-				if (v->zoomMode == ZOOM_PAGE)
+				if (v->Paged())
 				{
 					ComputeLayout(v);
 					GoToPage(v, page);
@@ -1644,7 +1644,7 @@ static LRESULT CALLBACK ViewProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 				ScreenToClient(wnd, &pt);
 				SetZoom(v, ZOOM_CUSTOM, EffectiveZoom(v) * pow(1.15, (double)delta / WHEEL_DELTA), pt);
 			}
-			else if (v->zoomMode == ZOOM_PAGE)
+			else if (v->Paged() && !(GET_KEYSTATE_WPARAM(wp) & MK_SHIFT))
 			{
 				v->wheel += delta;
 				for (; v->wheel >= WHEEL_DELTA; v->wheel -= WHEEL_DELTA)
@@ -1782,7 +1782,29 @@ static LRESULT CALLBACK FrameProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 		Arrange(v);
 		return 0;
 	case WM_NOTIFY:
+		if (((NMHDR*)lp)->code == TTN_GETDISPINFOW)
+		{
+			NMTTDISPINFOW* info = (NMTTDISPINFOW*)lp;
+			info->lpszText = (wchar_t*)ChipTip(v, (int)info->hdr.idFrom);
+			return 0;
+		}
 		return OnTreeNotify(v, (NMHDR*)lp);
+	case WM_MOUSEMOVE:
+		{
+			int chip = ChipAt(v, GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
+			TRACKMOUSEEVENT track = { sizeof(track), TME_LEAVE, wnd, 0 };
+			TrackMouseEvent(&track);
+			if (chip != v->barHover)
+			{
+				v->barHover = chip;
+				InvalidateBar(v);
+			}
+		}
+		break;
+	case WM_MOUSELEAVE:
+		v->barHover = -1;
+		InvalidateBar(v);
+		break;
 	case WM_CTLCOLOREDIT:
 		if (g_dark)
 		{
@@ -1806,13 +1828,9 @@ static LRESULT CALLBACK FrameProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 		}
 		return 0;
 	case WM_LBUTTONDOWN:
+	case WM_LBUTTONDBLCLK:
 		{
-			POINT pt = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
-			int chip = 0;
-			while (chip < CHIP_COUNT && !PtInRect(&v->chips[chip], pt))
-				++chip;
-			POINT screen = { v->chips[chip < CHIP_COUNT ? chip : CHIP_SIDE].left, v->chips[CHIP_SIDE].top };
-			ClientToScreen(wnd, &screen);
+			int chip = ChipAt(v, GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
 			if (chip == CHIP_PAGE)
 				ShowPageEdit(v);
 			else if (chip == CHIP_FIND)
@@ -1820,22 +1838,31 @@ static LRESULT CALLBACK FrameProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 			else
 			{
 				SetFocus(v->view);
-				if (chip == CHIP_ZOOM)
-					Command(v, v->zoomMode == ZOOM_WIDTH ? CMD_FITPAGE : CMD_FITWIDTH);
-				else if (chip == CHIP_ROTATE)
-					Command(v, CMD_ROTATERIGHT);
-				else if (chip == CHIP_INVERT)
-					Command(v, CMD_INVERT);
-				else if (chip == CHIP_BACK)
-					Command(v, CMD_BACK);
-				else if (chip == CHIP_SIDE)
-					Command(v, CMD_SIDEBAR);
-				else if (chip == CHIP_SETTINGS)
-					Command(v, CMD_SETTINGS);
-				else if (chip == CHIP_AREA)
-					Command(v, CMD_AREA);
-				else if (chip == CHIP_MENU)
-					ShowMenu(v, screen);
+				switch (chip)
+				{
+				case CHIP_SIDE:     Command(v, CMD_SIDEBAR); break;
+				case CHIP_BACK:     Command(v, CMD_BACK); break;
+				case CHIP_PREV:     Command(v, CMD_PREV); break;
+				case CHIP_NEXT:     Command(v, CMD_NEXT); break;
+				case CHIP_ZOOMOUT:  Command(v, CMD_ZOOMOUT); break;
+				case CHIP_ZOOM:     Command(v, CMD_ACTUAL); break;
+				case CHIP_ZOOMIN:   Command(v, CMD_ZOOMIN); break;
+				case CHIP_FITWIDTH:  Command(v, CMD_FITWIDTH); break;
+				case CHIP_FITHEIGHT: Command(v, CMD_FITHEIGHT); break;
+				case CHIP_FITPAGE:   Command(v, CMD_FITPAGE); break;
+				case CHIP_AREA:     Command(v, CMD_AREA); break;
+				case CHIP_ROTATE:   DropMenu(v, chip, RotateMenu(v)); break;
+				case CHIP_INVERT:   Command(v, CMD_INVERT); break;
+				case CHIP_INFO:     DropMenu(v, chip, InfoMenu(v)); break;
+				case CHIP_SETTINGS: Command(v, CMD_SETTINGS); break;
+				case CHIP_MENU:
+					{
+						POINT screen = { v->chips[chip].left, v->chips[chip].bottom };
+						ClientToScreen(wnd, &screen);
+						ShowMenu(v, screen);
+					}
+					break;
+				}
 			}
 		}
 		return 0;
@@ -1848,13 +1875,19 @@ static LRESULT CALLBACK FrameProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 			{
 				// sizes read after the layout was made change the height
 				const PageSize& p = v->doc->pages[i];
-				if (!p.known || v->zoomMode == ZOOM_PAGE)
+				if (!p.known)
 					continue;
-				int pw = (v->rotate & 1) ? p.h : p.w, ph = (v->rotate & 1) ? p.w : p.h;
+				bool turned = (v->Rot((int)i) & 1) != 0;
+				int pw = turned ? p.h : p.w, ph = turned ? p.w : p.h;
 				int w = v->rects[i].right - v->rects[i].left, h = v->rects[i].bottom - v->rects[i].top;
-				double expected = v->zoomMode == ZOOM_WIDTH ? (double)w * ph / pw
-					: v->zoom * v->dpi / p.dpi * ph;
-				changed = fabs(expected - h) > 1.5;
+				if (v->Paged())	// the height is given: check the proportions
+					changed = fabs((double)h * pw / ph - w) > 2.5;
+				else
+				{
+					double expected = v->zoomMode == ZOOM_WIDTH ? (double)w * ph / pw
+						: v->zoom * v->dpi / p.dpi * ph;
+					changed = fabs(expected - h) > 1.5;
+				}
 			}
 			LeaveCriticalSection(&v->doc->cs);
 
@@ -1880,6 +1913,7 @@ static LRESULT CALLBACK FrameProc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 		break;
 	case WM_NCDESTROY:
 		CloseDoc(v->doc);
+		IconsStop();
 		DeleteObject(v->font);
 		SetWindowLongPtrW(wnd, GWLP_USERDATA, 0);
 		delete v;
@@ -1898,6 +1932,7 @@ static void RegisterClasses()
 	wc.hCursor = LoadCursorW(NULL, IDC_ARROW);
 	wc.lpfnWndProc = FrameProc;
 	wc.lpszClassName = FRAME_CLASS;
+	wc.style = 0;
 	RegisterClassW(&wc);
 	wc.lpfnWndProc = ViewProc;
 	wc.lpszClassName = VIEW_CLASS;
@@ -1937,14 +1972,17 @@ extern "C" HWND __stdcall ListLoadW(HWND parent, wchar_t* file, int)
 	v->font = CreateFontW(-MulDiv(9, v->dpi, 72), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET,
 		0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
 
+	v->barHover = -1;
+	IconsStart();
 	v->view = CreateWindowExW(0, VIEW_CLASS, L"", WS_CHILD | WS_VISIBLE | WS_VSCROLL,
-		0, 0, r.right, std::max((int)r.bottom - BarHeight(v), 0), v->frame, NULL, g_inst, NULL);
+		0, BarHeight(v), r.right, std::max((int)r.bottom - BarHeight(v), 0), v->frame, NULL, g_inst, NULL);
 	v->edit = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | ES_NUMBER | ES_CENTER | WS_BORDER,
 		0, 0, 10, 10, v->frame, NULL, g_inst, NULL);
 	SendMessageW(v->edit, WM_SETFONT, (WPARAM)v->font, FALSE);
 	SetWindowSubclass(v->edit, EditProc, 1, (DWORD_PTR)v);
 	CreateSideAndFind(v);
 	ApplyTheme(v);
+	CreateTips(v);
 
 	RECT view;
 	GetClientRect(v->view, &view);
@@ -1981,6 +2019,7 @@ extern "C" int __stdcall ListLoadNextW(HWND, HWND win, wchar_t* file, int)
 	v->rects.clear();
 	v->x = v->y = v->totalW = v->totalH = 0;
 	v->rotate = 0;
+	v->turns.clear();
 	v->wheel = 0;
 	ShowWindow(v->edit, SW_HIDE);
 	ResetFile(v, file);

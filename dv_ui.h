@@ -144,7 +144,7 @@ static void RestoreLastPage(Viewer* v)
 	offset = std::max(-1000, std::min(offset, 10000));
 
 	const RECT& r = v->rects[page];
-	if (v->zoomMode == ZOOM_PAGE)
+	if (v->Paged())
 		GoToPage(v, page);
 	else
 		ScrollTo(v, v->x, r.top + MulDiv(offset, r.bottom - r.top, 10000));
@@ -204,8 +204,8 @@ static void Arrange(Viewer* v)
 	int h = std::max((int)r.bottom - BarHeight(v), 0);
 	int side = SidebarShown(v) ? std::min(v->S(v->sideWidth), (int)r.right / 2) : 0;
 	ShowWindow(v->tree, side ? SW_SHOWNA : SW_HIDE);
-	MoveWindow(v->tree, 0, 0, side, h, TRUE);
-	MoveWindow(v->view, side, 0, std::max((int)r.right - side, 0), h, TRUE);
+	MoveWindow(v->tree, 0, BarHeight(v), side, h, TRUE);
+	MoveWindow(v->view, side, BarHeight(v), std::max((int)r.right - side, 0), h, TRUE);
 	InvalidateRect(v->frame, NULL, FALSE);
 }
 
@@ -404,9 +404,9 @@ static void CloseFind(Viewer* v)
 }
 
 // A part of the page as a rectangle of the page on screen (r)
-static RECT PartOnPage(Viewer* v, const PartRect& part, int orientation, const RECT& r)
+static RECT PartOnPage(Viewer* v, int page, const PartRect& part, int orientation, const RECT& r)
 {
-	PartRect p = Rotated(part, orientation + v->rotate);
+	PartRect p = Rotated(part, orientation + v->Rot(page));
 	int w = r.right - r.left, h = r.bottom - r.top;
 	RECT out = { r.left + (int)(p.l * w), r.top + (int)(p.t * h),
 		r.left + (int)(p.r * w + 0.999f), r.top + (int)(p.b * h + 0.999f) };
@@ -430,7 +430,7 @@ static void PaintMatches(Viewer* v, HDC dc, int page, const RECT& r)
 		BLENDFUNCTION blend = { AC_SRC_OVER, 0, (BYTE)(current ? 120 : 80), 0 };
 		for (size_t k = 0; k < s.matches[i].rects.size(); ++k)
 		{
-			RECT m = PartOnPage(v, s.matches[i].rects[k], s.orientation, r);
+			RECT m = PartOnPage(v, page, s.matches[i].rects[k], s.orientation, r);
 			AlphaBlend(dc, m.left, m.top, m.right - m.left, m.bottom - m.top, src, 0, 0, 1, 1, blend);
 		}
 	}
@@ -452,7 +452,7 @@ static void ScrollToMatch(Viewer* v)
 		page = s.page;
 		if (!s.matches[v->current].rects.empty())
 		{
-			match = PartOnPage(v, s.matches[v->current].rects[0], s.orientation, v->rects[page]);
+			match = PartOnPage(v, page, s.matches[v->current].rects[0], s.orientation, v->rects[page]);
 			have = true;
 		}
 	}

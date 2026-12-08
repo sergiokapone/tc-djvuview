@@ -1,8 +1,9 @@
 # DjVuView
 
-Lightweight DjVu viewer for Total Commander Lister (F3, Ctrl+Q), 32 and 64 bit. Version 1.1.
+Lightweight DjVu viewer for Total Commander Lister (F3, Ctrl+Q), 32 and 64 bit. Version 1.2.
 
-* continuous scrolling, fit width / whole page / any zoom, rotation, inverted colours
+* continuous scrolling, fit width / height / whole page / any zoom, inverted colours
+* a bar with icons above the pages; rotation of all pages or of single ones
 * document contents and own bookmarks in a side panel
 * hyperlinks inside the pages (a table of contents, references) with a way back
 * a book opens at the place where it was closed (can be switched off)
@@ -17,7 +18,7 @@ Lightweight DjVu viewer for Total Commander Lister (F3, Ctrl+Q), 32 and 64 bit. 
 
 ## Install
 
-Download `DjVuView-1.1.zip` from the
+Download `DjVuView-1.2.zip` from the
 [releases](https://github.com/sergiokapone/tc-djvuview/releases), open it in Total Commander
 and confirm the installation. If another viewer already takes DjVu files, move DjVuView above
 it: Configuration - Options - Plugins - Lister plugins.
@@ -28,8 +29,9 @@ it: Configuration - Options - Plugins - Lister plugins.
 |---|---|
 | arrows, PgUp / PgDn, Space, Home / End | scroll |
 | Ctrl+PgUp / Ctrl+PgDn, Ctrl+G | previous / next page, go to page |
-| + / -, Ctrl+wheel, `/`, `*`, Ctrl+1 | zoom, fit width, whole page, 100 % |
-| R / Shift+R, I | rotate, invert colours |
+| + / -, Ctrl+wheel, `/`, `*`, Ctrl+1, Ctrl+2 | zoom, fit width, whole page, 100 %, fit height |
+| Ctrl+R / Ctrl+L | rotate the current page clockwise / counterclockwise |
+| Ctrl+Shift+R / Ctrl+Shift+L (also R / Shift+R), I | rotate all pages, invert colours |
 | Ctrl+F, Enter, F3 / Shift+F3, Esc | search, next / previous match, close |
 | C, Ctrl+D, Del | side panel, add bookmark, remove the selected one |
 | drag over text, double click, Shift+click | select words (books with a text layer) |
@@ -39,9 +41,10 @@ it: Configuration - Options - Plugins - Lister plugins.
 | click on a link; Alt+Left, the Back button | follow a link; return |
 | drag on an empty place, middle button | move the page |
 
-Everything is also in the right-click menu and the bottom bar.
+Everything is also in the right-click menu; the usual actions are on the bar above the pages
+(a narrow window shows fewer buttons). The rotation button opens a menu with "Reset rotation".
 
-Settings: the ⚙ button in the bottom bar or the right-click menu; changes apply at once.
+Settings: the ⚙ button in the bar or the right-click menu; changes apply at once.
 
 ## Files
 
@@ -58,6 +61,8 @@ Set the `MSVC` variable to the folder with `vcvars32` / `vcvars64`, for example
 
 ## Version history
 
+* **1.2** (2026-12-09): the bar moved above the pages, with icons and tooltips; "fit height";
+  rotation of single pages and "Reset rotation"; information about the document.
 * **1.1** (2026-12-08): opens on the page found by GrepFS 1.5 and highlights the text (the remembered
   reading place is kept); search treats the Cyrillic ie and io as one letter.
 * **1.0** (2026-12-08): first release.
